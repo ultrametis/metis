@@ -3,7 +3,16 @@
 argv: shell cols rows. stdin -> terminal input, terminal output -> stdout,
 fd 3 carries "cols rows\\n" resize lines. Exits when the shell exits or stdin closes.
 """
-import errno, fcntl, os, pty, select, signal, struct, sys, termios
+import errno, fcntl, os, pty, select, signal, struct, sys, termios, time
+
+
+def write_all(fd, data):
+	view = memoryview(data)
+	while view:
+		written = os.write(fd, view)
+		if written <= 0:
+			raise OSError(errno.EIO, "short write")
+		view = view[written:]
 
 
 def winsize(fd, cols, rows):
@@ -31,6 +40,24 @@ def main():
 			os.killpg(pid, signal.SIGHUP)
 		except OSError:
 			pass
+		deadline = time.monotonic() + 0.5
+		while time.monotonic() < deadline:
+			try:
+				done, _ = os.waitpid(pid, os.WNOHANG)
+				if done:
+					break
+			except OSError:
+				break
+			time.sleep(0.05)
+		else:
+			try:
+				os.killpg(pid, signal.SIGKILL)
+			except OSError:
+				pass
+			try:
+				os.waitpid(pid, 0)
+			except OSError:
+				pass
 		sys.exit(0)
 
 	signal.signal(signal.SIGTERM, stop)
@@ -51,13 +78,18 @@ def main():
 				data = b""
 			if not data:
 				break
-			os.write(1, data)
+			try:
+				write_all(1, data)
+			except OSError:
+				stop()
 		if 0 in ready:
 			data = os.read(0, 65536)
 			if not data:
 				stop()
-			while data:
-				data = data[os.write(master, data):]
+			try:
+				write_all(master, data)
+			except OSError:
+				break
 		if control is not None and control in ready:
 			data = os.read(control, 4096)
 			if not data:
@@ -68,7 +100,10 @@ def main():
 			for line in lines:
 				parts = line.split()
 				if len(parts) == 2:
-					winsize(master, int(parts[0]), int(parts[1]))
+					try:
+						winsize(master, int(parts[0]), int(parts[1]))
+					except ValueError:
+						pass
 	try:
 		os.waitpid(pid, 0)
 	except OSError:

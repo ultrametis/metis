@@ -79,31 +79,47 @@ export const api = {
 export function connectEvents(handlers = {}) {
 	let source = null;
 	let retry = 0;
+	let timer = null;
 	let closed = false;
 
+	const parseEvent = (event) => {
+		try {
+			return JSON.parse(event.data);
+		} catch {
+			return undefined;
+		}
+	};
+
 	const open = () => {
+		if (closed) return;
 		source = new EventSource(scoped("/api/events"));
 		source.addEventListener("open", () => {
 			retry = 0;
 			handlers.onOpen?.();
 		});
 		source.addEventListener("snapshot", (event) => {
-			handlers.onSnapshot?.(JSON.parse(event.data));
+			const data = parseEvent(event);
+			if (data !== undefined) handlers.onSnapshot?.(data);
 		});
 		source.addEventListener("agent", (event) => {
-			handlers.onAgent?.(JSON.parse(event.data));
+			const data = parseEvent(event);
+			if (data !== undefined) handlers.onAgent?.(data);
 		});
 		source.addEventListener("metrics", (event) => {
-			handlers.onMetrics?.(JSON.parse(event.data));
+			const data = parseEvent(event);
+			if (data !== undefined) handlers.onMetrics?.(data);
 		});
 		source.addEventListener("notice", (event) => {
-			handlers.onNotice?.(JSON.parse(event.data));
+			const data = parseEvent(event);
+			if (data !== undefined) handlers.onNotice?.(data);
 		});
 		source.addEventListener("extension_ui", (event) => {
-			handlers.onExtensionUi?.(JSON.parse(event.data));
+			const data = parseEvent(event);
+			if (data !== undefined) handlers.onExtensionUi?.(data);
 		});
 		source.addEventListener("extension_ui_resolved", (event) => {
-			handlers.onExtensionResolved?.(JSON.parse(event.data));
+			const data = parseEvent(event);
+			if (data !== undefined) handlers.onExtensionResolved?.(data);
 		});
 		source.onerror = async () => {
 			source?.close();
@@ -111,6 +127,7 @@ export function connectEvents(handlers = {}) {
 			if (workerId) {
 				try {
 					const response = await fetch(scoped("/api/bootstrap"));
+					if (closed) return;
 					if (response.status === 410) {
 						closed = true;
 						handlers.onDisconnect?.();
@@ -119,9 +136,11 @@ export function connectEvents(handlers = {}) {
 					}
 				} catch { /* reconnect when the network returns */ }
 			}
+			if (closed) return;
 			retry = Math.min(retry + 1, 6);
 			handlers.onDisconnect?.(retry);
-			setTimeout(open, Math.min(1000 * 2 ** retry, 8000));
+			clearTimeout(timer);
+			timer = setTimeout(open, Math.min(1000 * 2 ** retry, 8000));
 		};
 	};
 
@@ -129,16 +148,19 @@ export function connectEvents(handlers = {}) {
 	return {
 		close() {
 			closed = true;
+			clearTimeout(timer);
+			timer = null;
 			source?.close();
 		},
 	};
 }
 
-export async function runTerminal(command, sessionId, { onStart, onOutput, onExit } = {}) {
+export async function runTerminal(command, sessionId, { onStart, onOutput, onExit, signal } = {}) {
 	const response = await fetch(scoped("/api/terminal"), {
 		method: "POST",
 		headers: { "content-type": "application/json" },
 		body: JSON.stringify({ command, sessionId: sessionId ?? "" }),
+		signal,
 	});
 	if (!response.ok) {
 		let message = `HTTP ${response.status}`;
@@ -153,27 +175,28 @@ export async function runTerminal(command, sessionId, { onStart, onOutput, onExi
 	const reader = response.body.getReader();
 	const decoder = new TextDecoder();
 	let buffer = "";
+	const handleLine = (line) => {
+		if (!line.trim()) return;
+		let record = null;
+		try {
+			record = JSON.parse(line);
+		} catch {
+			return;
+		}
+		if (record.type === "start") onStart?.(record);
+		else if (record.type === "out") onOutput?.(record.text, record.stream);
+		else if (record.type === "exit") onExit?.(record);
+	};
 	while (true) {
 		const { done, value } = await reader.read();
 		if (done) break;
 		buffer += decoder.decode(value, { stream: true });
 		let index = buffer.indexOf("\n");
 		while (index >= 0) {
-			const line = buffer.slice(0, index);
+			handleLine(buffer.slice(0, index));
 			buffer = buffer.slice(index + 1);
-			if (line.trim()) {
-				let record = null;
-				try {
-					record = JSON.parse(line);
-				} catch {
-					index = buffer.indexOf("\n");
-					continue;
-				}
-				if (record.type === "start") onStart?.(record);
-				else if (record.type === "out") onOutput?.(record.text, record.stream);
-				else if (record.type === "exit") onExit?.(record);
-			}
 			index = buffer.indexOf("\n");
 		}
 	}
+	handleLine(buffer + decoder.decode());
 }

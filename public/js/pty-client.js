@@ -30,7 +30,16 @@ function loadStyles() {
 	stylesheet ??= document.querySelector('link[href="/vendor/xterm.css"]')
 		? Promise.resolve()
 		: new Promise((resolve, reject) => {
-			const link = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/vendor/xterm.css", onload: resolve, onerror: reject });
+			const link = Object.assign(document.createElement("link"), {
+				rel: "stylesheet",
+				href: "/vendor/xterm.css",
+				onload: resolve,
+				onerror: () => {
+					stylesheet = null;
+					link.remove();
+					reject(new Error("无法加载 xterm.css"));
+				},
+			});
 			document.head.append(link);
 		});
 	return stylesheet;
@@ -87,29 +96,39 @@ export async function runPty(host, { cwd, controller, onReady }) {
 		rootObserver.observe(document.documentElement, { attributes: true, attributeFilter: ["style", "data-theme", "class"] });
 		const res = await post({ cwd, cols: term.cols, rows: term.rows });
 		let buffer = "";
+		let initialized = false;
+		const processLine = line => {
+			if (!line) return;
+			let payload;
+			try { payload = JSON.parse(line); } catch { return; }
+			const { data, id } = payload;
+			if (!id) { if (typeof data === "string") term.write(data); return; }
+			if (initialized) return;
+			initialized = true;
+			let tail = Promise.resolve();
+			const send = body => {
+				tail = tail.then(() => {
+					if (signal.aborted) return;
+					return post({ id, ...body });
+				}).catch(error => {
+					if (!signal.aborted) failure ??= error;
+					controller.abort();
+				});
+			};
+			term.onData(chunk => send({ data: chunk }));
+			term.onBinary(chunk => send({ data: chunk }));
+			term.onResize(({ cols, rows }) => send({ cols, rows }));
+			resize();
+			send({ cols: term.cols, rows: term.rows });
+			onReady?.(term);
+		};
 		for await (const chunk of res.body.pipeThrough(new TextDecoderStream())) {
 			buffer += chunk;
 			const lines = buffer.split("\n");
 			buffer = lines.pop();
-			for (const line of lines) {
-				if (!line) continue;
-				const { data, id } = JSON.parse(line);
-				if (!id) { term.write(data); continue; }
-				let tail = Promise.resolve();
-				const send = payload => {
-					tail = tail.then(() => post({ id, ...payload })).catch(error => {
-						if (!signal.aborted) failure ??= error;
-						controller.abort();
-					});
-				};
-				term.onData(data => send({ data }));
-				term.onBinary(data => send({ data }));
-				term.onResize(({ cols, rows }) => send({ cols, rows }));
-				resize();
-				send({ cols: term.cols, rows: term.rows });
-				onReady?.(term);
-			}
+			for (const line of lines) processLine(line);
 		}
+		processLine(buffer);
 	} catch (error) {
 		if (failure || !signal.aborted) throw failure ?? error;
 	} finally {

@@ -82,24 +82,45 @@ export function writePty(owner: Owner, body: Record<string, unknown>) {
 	return true;
 }
 
+const SENSITIVE_ENV_KEYS = ["PI_WEB_TOKEN", "PI_WEB_TOKEN_FILE"];
+
+/** Clone process.env without server authentication secrets. */
+export function sanitizedEnv(extra?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+	const env: NodeJS.ProcessEnv = { ...process.env, ...extra };
+	for (const key of SENSITIVE_ENV_KEYS) delete env[key];
+	return env;
+}
+
 export function streamPty(owner: Owner, res: ServerResponse, shell: string, size: Size, idle: number) {
 	const picked = pickBackend();
 	if (!picked.spawn) throw new Error(picked.error);
 	const id = randomUUID();
 	const child = picked.spawn(shell, size, owner.workspaceCwd,
-		{ ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor", PI_WEB_TOKEN: "", PI_WEB_TOKEN_FILE: "" });
+		sanitizedEnv({ TERM: "xterm-256color", COLORTERM: "truecolor" }));
 	let last = Date.now();
+	const safeWrite = (chunk: string) => {
+		if (res.writableEnded || res.destroyed) return false;
+		try {
+			return res.write(chunk);
+		} catch {
+			close();
+			return false;
+		}
+	};
 	const timer = setInterval(() => {
 		if (Date.now() - last >= idle || owner.policy === "readonly") close();
-		else res.write("\n");
+		else safeWrite("\n");
 	}, Math.min(idle, 15000));
+	timer.unref?.();
 	function close(exited = false) {
 		if (!sessions.delete(id)) return;
 		clearInterval(timer);
 		if (!exited) {
 			try { child.kill(); } catch { /* already exited */ }
 		}
-		res.end();
+		if (!res.writableEnded && !res.destroyed) {
+			try { res.end(); } catch { /* already closed */ }
+		}
 	}
 	sessions.set(id, { owner, close, send(data, next) {
 		last = Date.now();
@@ -107,14 +128,14 @@ export function streamPty(owner: Owner, res: ServerResponse, shell: string, size
 		else child.resize(next.cols, next.rows);
 	} });
 	res.on("close", () => close());
+	res.on("error", () => close());
 	child.onExit(() => close(true));
 	res.writeHead(200, { "content-type": "application/x-ndjson", "cache-control": "no-store", "x-accel-buffering": "no" });
-	res.write(JSON.stringify({ id }) + "\n");
+	safeWrite(JSON.stringify({ id }) + "\n");
 	let paused = false;
 	child.onData(data => {
-		if (res.writableEnded) return;
-		last = Date.now();
-		if (!res.write(JSON.stringify({ data }) + "\n") && !paused) {
+		if (res.writableEnded || res.destroyed) return;
+		if (!safeWrite(JSON.stringify({ data }) + "\n") && !paused && sessions.has(id)) {
 			paused = true;
 			child.pause();
 			res.once("drain", () => {

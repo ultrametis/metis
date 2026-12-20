@@ -29,4 +29,16 @@ async function setup() {
 	await start(workspace.cwd);
 }
 
-setup().catch(error => { label.textContent = error.message; });
+setup().catch(error => {
+	label.textContent = error.message;
+	button.textContent = "重试";
+	button.disabled = false;
+	button.onclick = () => {
+		button.disabled = true;
+		label.textContent = "正在连接…";
+		setup().catch(retryError => {
+			label.textContent = retryError.message;
+			button.disabled = false;
+		});
+	};
+});

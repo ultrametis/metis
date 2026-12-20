@@ -4,6 +4,9 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { delimiter, join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { sanitizedEnv } from "./pty.ts";
+
+const MAX_BUFFER_CHARS = 32 * 1024 * 1024;
 
 export type PiRecord = { type: string } & Record<string, unknown>;
 
@@ -90,7 +93,7 @@ export class PiBridge {
 		const args = [...this.launch.args, "--mode", "rpc", ...extra];
 		const child = spawn(this.launch.command, args, {
 			cwd: this.cwd,
-			env: { ...process.env, PI_WEB: "1", FORCE_COLOR: "0", NO_COLOR: "1" },
+			env: sanitizedEnv({ PI_WEB: "1", FORCE_COLOR: "0", NO_COLOR: "1" }),
 			windowsHide: true,
 			shell: this.launch.viaShell === true,
 			stdio: ["pipe", "pipe", "pipe"],
@@ -111,6 +114,9 @@ export class PiBridge {
 
 		this.child = child;
 		this.startedAt = Date.now();
+		child.stdin.on("error", (error) => {
+			this.pushLog(`stdin error: ${error.message}`);
+		});
 		child.stdout.on("data", (chunk: Buffer) => this.consume(chunk));
 		child.stderr.setEncoding("utf8");
 		child.stderr.on("data", (chunk: string) => {
@@ -139,6 +145,11 @@ export class PiBridge {
 
 	private consume(chunk: Buffer): void {
 		this.buffer += this.decoder.write(chunk);
+		if (this.buffer.length > MAX_BUFFER_CHARS) {
+			this.pushLog(`rpc line buffer exceeded ${MAX_BUFFER_CHARS} chars; dropping buffer`);
+			this.buffer = "";
+			return;
+		}
 		let index = this.buffer.indexOf("\n");
 		while (index >= 0) {
 			const line = this.buffer.slice(0, index).replace(/\r$/, "");
@@ -181,8 +192,12 @@ export class PiBridge {
 
 	send(record: Record<string, unknown>): void {
 		const stdin = this.child?.stdin;
-		if (!stdin || stdin.destroyed) return;
-		stdin.write(`${JSON.stringify(record)}\n`);
+		if (!stdin || stdin.destroyed || stdin.writableEnded) return;
+		try {
+			stdin.write(`${JSON.stringify(record)}\n`);
+		} catch (error) {
+			this.pushLog(`stdin write failed: ${(error as Error).message}`);
+		}
 	}
 
 	/** Answer an extension dialog request with the matching `id`. */
@@ -228,7 +243,12 @@ export class PiBridge {
 		await new Promise<void>((resolve) => {
 			const timer = setTimeout(() => {
 				try {
-					child.kill();
+					if (process.platform === "win32" && this.launch.viaShell && child.pid) {
+						const killer = spawn("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
+						killer.on("error", () => { try { child.kill(); } catch { /* ignore */ } });
+					} else {
+						child.kill();
+					}
 				} catch {
 					// ignore
 				}

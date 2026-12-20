@@ -5,6 +5,22 @@ const FONT_SCALE_KEY = "pi-web-font-scale-v4";
 export const FONT_SCALES = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
 const DEFAULT_FONT_SCALE = 1;
 
+function readStorage(key) {
+	try {
+		return localStorage.getItem(key);
+	} catch {
+		return null;
+	}
+}
+
+function writeStorage(key, value) {
+	try {
+		localStorage.setItem(key, value);
+	} catch {
+		// storage unavailable (private mode, quota exceeded)
+	}
+}
+
 export const store = {
 	ready: false,
 	mode: "demo",
@@ -34,9 +50,9 @@ export const store = {
 		railActive: null,
 		railCollapsed: false,
 		railOverride: false,
-		theme: localStorage.getItem("pi-web-theme") || "light",
-		fontScale: normalizeFontScale(localStorage.getItem(FONT_SCALE_KEY) ?? document.documentElement.style.getPropertyValue("--ui-scale")),
-		sidebarScope: localStorage.getItem("pi-web-scope") || "workspace",
+		theme: readStorage("pi-web-theme") || "light",
+		fontScale: normalizeFontScale(readStorage(FONT_SCALE_KEY) ?? document.documentElement.style.getPropertyValue("--ui-scale")),
+		sidebarScope: readStorage("pi-web-scope") || "workspace",
 		sessionTree: {
 			query: "",
 			filter: "default",
@@ -176,17 +192,17 @@ export function resetLive() {
 export function setTheme(theme) {
 	store.ui.theme = theme;
 	document.documentElement.dataset.theme = theme;
-	localStorage.setItem("pi-web-theme", theme);
+	writeStorage("pi-web-theme", theme);
 }
 
 export function setFontScale(scale) {
 	store.ui.fontScale = normalizeFontScale(scale);
-	localStorage.setItem(FONT_SCALE_KEY, String(store.ui.fontScale));
+	writeStorage(FONT_SCALE_KEY, String(store.ui.fontScale));
 	document.documentElement.style.setProperty("--ui-scale", String(store.ui.fontScale));
 }
 
 export function setPolicy(policy) {
-	store.policy = policy === "readonly" || policy === "plan" ? policy : "full";
+	store.policy = policy === "readonly" || policy === "plan" || policy === "full" ? policy : "readonly";
 }
 
 export function policyLabel(policy = store.policy) {

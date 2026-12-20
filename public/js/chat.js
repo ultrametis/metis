@@ -118,9 +118,13 @@ function textOf(content) {
 		.join("\n");
 }
 
+const SAFE_IMAGE_MIME = /^image\/(?:png|jpe?g|gif|webp|bmp)$/i;
 function imagesOf(content) {
 	if (!Array.isArray(content)) return [];
-	return content.filter((block) => block?.type === "image").map((block) => `data:${block.mimeType ?? "image/png"};base64,${block.data}`);
+	return content.filter((block) => block?.type === "image").map((block) => {
+		const mime = typeof block.mimeType === "string" && SAFE_IMAGE_MIME.test(block.mimeType) ? block.mimeType : "image/png";
+		return `data:${mime};base64,${block.data}`;
+	});
 }
 
 function toolResultText(message) {
@@ -512,7 +516,7 @@ function renderBlock(block, item) {
 		const key = `${item.id}:${hash(block.thinking)}`;
 		const open = expandedThinking.has(key);
 		return `<div class="thinking${item.live ? " running" : ""}">
-			<button class="thinking-toggle" type="button" data-act="toggle-thinking" data-key="${key}">
+			<button class="thinking-toggle" type="button" data-act="toggle-thinking" data-key="${escapeHtml(key)}" aria-expanded="${open}">
 				${icon("cpu", 12)}<span>${item.live ? "思考中" : "思考过程"}</span>${icon(open ? "chevron-up" : "chevron-down", 11)}
 			</button>
 			<div class="thinking-body"${open ? "" : ' style="display:none"'}>${escapeHtml(block.thinking)}</div>
@@ -562,7 +566,7 @@ function renderToolCard(block, item) {
 	const outputText = output.length > 12000 ? `${output.slice(0, 12000)}\n… 输出已截断（共 ${output.length} 字符）` : output;
 
 	return `<div class="tool-card" data-tool="${escapeHtml(block.name ?? "tool")}" data-tool-id="${escapeHtml(block.id ?? "")}">
-		<div class="tool-head" data-act="toggle-tool" data-tool-id="${escapeHtml(block.id ?? "")}">
+		<div class="tool-head" role="button" tabindex="0" aria-expanded="${expanded}" data-act="toggle-tool" data-tool-id="${escapeHtml(block.id ?? "")}">
 			<span class="tool-tile">${icon(toolIcon(block.name), 14)}</span>
 			<span class="tool-name">${escapeHtml(block.name ?? "tool")}</span>
 			<span class="tool-arg">${escapeHtml(summarizeArgs(args))}</span>
@@ -647,6 +651,7 @@ function setupTranscriptDelegation() {
 			if (body) {
 				const open = expandedThinking.has(key);
 				body.style.display = open ? "" : "none";
+				target.setAttribute("aria-expanded", String(open));
 				const chevron = target.querySelector("svg:last-child");
 				if (chevron) chevron.outerHTML = icon(open ? "chevron-up" : "chevron-down", 11);
 			}
@@ -656,7 +661,13 @@ function setupTranscriptDelegation() {
 			if (expandedTools.has(id)) expandedTools.delete(id);
 			else expandedTools.add(id);
 			const body = target.parentElement?.querySelector(".tool-body");
-			if (body) body.style.display = expandedTools.has(id) ? "" : "none";
+			if (body) {
+				const open = expandedTools.has(id);
+				body.style.display = open ? "" : "none";
+				target.setAttribute("aria-expanded", String(open));
+				const chevron = target.querySelector("svg:last-child");
+				if (chevron) chevron.outerHTML = icon(open ? "chevron-up" : "chevron-down", 12);
+			}
 		} else if (act === "toggle-meta") {
 			const id = target.dataset.id;
 			const node = target.closest(".msg-assistant");
@@ -680,6 +691,13 @@ function setupTranscriptDelegation() {
 			]);
 			node.querySelector(".assistant-body")?.before(details);
 		}
+	});
+	stream.addEventListener("keydown", (event) => {
+		if (event.key !== "Enter" && event.key !== " ") return;
+		const head = event.target.closest?.(".tool-head[data-act='toggle-tool']");
+		if (!head) return;
+		event.preventDefault();
+		head.click();
 	});
 }
 

@@ -106,7 +106,10 @@ export class FileSearch {
 					results.push(match);
 					if (results.length >= 256) results.sort(compare).splice(41);
 				}
-			} catch { truncated = true; }
+			} catch (error) {
+				if (signal?.aborted) throw error;
+				truncated = true;
+			}
 			signal?.throwIfAborted();
 		}
 		const page = results.sort(compare).slice(0, 40);

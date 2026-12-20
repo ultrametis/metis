@@ -1,6 +1,6 @@
 // User actions: session lifecycle, model/thinking selection, menus, dialogs.
 import { openHistory } from "./history.js";
-import { api, workerId } from "./api.js";
+import { api, scoped, workerId } from "./api.js";
 import { revealMessage, clearDraft, focusComposer, insertText, openRawMessage, openSearch } from "./chat.js";
 import { ctx } from "./context.js";
 import { icon } from "./icons.js";
@@ -355,7 +355,7 @@ export const actions = {
 						result.file
 							? el("a", {
 									class: "btn primary",
-									href: `/api/export/download?file=${encodeURIComponent(result.file)}`,
+									href: scoped(`/api/export/download?file=${encodeURIComponent(result.file)}`),
 									text: "下载 HTML",
 								})
 							: null,
@@ -553,7 +553,7 @@ export const actions = {
 							el("strong", { text: w.name || "并行会话 " + (i + 1) }),
 							el("small", { text: status + " · " + w.cwd }),
 						]),
-						el("a", { class: "btn", text: "打开", target: "_blank", rel: "noopener", href: "/?worker=" + w.id }),
+						el("a", { class: "btn", text: "打开", target: "_blank", rel: "noopener", href: "/?worker=" + encodeURIComponent(w.id) }),
 						el("button", { class: "btn", text: w.running ? "停止" : "关闭", disabled: !w.cwd,
 							onclick: () => update({ id: w.id, action: w.running ? "abort" : "close" }) }),
 					]);

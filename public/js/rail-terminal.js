@@ -90,6 +90,8 @@ function showOverlay(current, message, actions) {
 
 function start(current) {
 	if (session !== current) return;
+	current.layout?.disconnect();
+	current.layout = null;
 	current.controller?.abort();
 	current.term = null;
 	current.overlay.classList.add("hidden");
@@ -129,7 +131,7 @@ function start(current) {
 	runPty(current.host, {
 		cwd, controller,
 		onReady(term) {
-			if (session !== current) return;
+			if (session !== current || current.controller !== controller) return;
 			current.term = term;
 			setStatus(current, "已连接", true);
 			focusTerminal();

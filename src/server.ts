@@ -11,7 +11,7 @@ import { StringDecoder } from "node:string_decoder";
 import { fileURLToPath } from "node:url";
 import { spawn, type ChildProcess } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { closePtys, countPtys, sizeOf, streamPty, writePty } from "./pty.ts";
+import { closePtys, countPtys, sanitizedEnv, sizeOf, streamPty, writePty } from "./pty.ts";
 import { configure, resourceStats, underPressure } from "./resources.ts";
 import { FileSearch } from "./file-search.ts";
 import { RunState } from "./run-state.ts";
@@ -65,8 +65,11 @@ function initialAuthToken(): string {
 		try {
 			const existing = readFileSync(TOKEN_FILE, "utf8").trim();
 			if (existing) return existing;
-		} catch {
-			// no file yet
+		} catch (cause) {
+			const code = (cause as NodeJS.ErrnoException).code;
+			if (code && code !== "ENOENT") {
+				process.stderr.write(`could not read token file ${TOKEN_FILE}: ${(cause as Error).message}\n`);
+			}
 		}
 		const generated = randomBytes(24).toString("base64url");
 		try {
@@ -185,7 +188,7 @@ function writeAddedWorkspaces(): void {
 	for (const [key, value] of workspaceNames) names[key] = value;
 	const temp = WORKSPACE_CONFIG + "." + process.pid + ".tmp";
 	const config = { version: 2, workspaces: addedWorkspaces, names, policies: Object.fromEntries(policies), preferred, lastWorkspace, lastSession, startup };
-	writeFileSync(temp, JSON.stringify(config, null, 2) + "\n", "utf8");
+	writeFileSync(temp, JSON.stringify(config, null, 2) + "\n", { encoding: "utf8", mode: 0o600 });
 	renameSync(temp, WORKSPACE_CONFIG);
 }
 
@@ -247,6 +250,9 @@ class WorkspaceHub {
 	workerId = "";
 	lastActivity = Date.now();
 	requests = 0;
+	canClose() {
+		return !!this.workspaceCwd && !this.running && !this.requests && !this.pendingCount && !this.sessionOpsInFlight && !this.reconnecting;
+	}
 	canRetire(now: number) {
 		return !!this.workerId && !!this.workspaceCwd && !this.requests && !this.running && !this.pendingCount &&
 			!this.clients.size && !this.sessionOpsInFlight && !this.reconnecting && !countPtys(this) &&
@@ -258,12 +264,24 @@ class WorkspaceHub {
 		const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
 		for (const client of this.clients) {
 			try {
+				if (client.destroyed || client.writableEnded) {
+					this.clients.delete(client);
+					this.congested.delete(client);
+					continue;
+				}
 				// A stalled browser can recover from a snapshot instead of retaining an unbounded event queue.
+				if (client.writableLength > 16 * 1024 * 1024) {
+					this.clients.delete(client);
+					this.congested.delete(client);
+					client.destroy();
+					continue;
+				}
 				if (client.writableLength > 4 * 1024 * 1024) {
 					const since = this.congested.get(client);
 					if (!since) this.congested.set(client, Date.now());
 					else if (Date.now() - since > 15000) {
 						this.clients.delete(client);
+						this.congested.delete(client);
 						client.destroy();
 						continue;
 					}
@@ -271,6 +289,7 @@ class WorkspaceHub {
 				client.write(payload);
 			} catch {
 				this.clients.delete(client);
+				this.congested.delete(client);
 			}
 		}
 	}
@@ -726,6 +745,7 @@ class WorkspaceHub {
 						if (!pending) return;
 						if (pending.timer) clearTimeout(pending.timer);
 						this.pendingUi.delete(id);
+						if (this.agent instanceof PiBridge) this.agent.respondExtensionUi(id, { cancelled: true });
 						this.sendSse("extension_ui_resolved", { id, timedOut: true });
 					}, timeout)
 				: null;
@@ -1131,22 +1151,28 @@ function requireHeadroom() {
 	throw new HttpError(503, "可用内存不足，已暂停创建新进程。请关闭空闲任务后重试。");
 }
 
+let sweeping = false;
 async function sweepIdle() {
-	if (shuttingDown) return;
-	pruneTerminalSessions();
-	if (underPressure(resources)) fileSearch.close();
-	else fileSearch.expire();
-	let removed = false;
-	for (const [id, worker] of workers) {
-		if (!worker.canRetire(Date.now())) continue;
-		workers.delete(id);
-		await worker.dispose();
-		removed = true;
-		note("reclaimed idle parallel session");
-	}
-	if (removed) {
-		await mainHub.refreshSessions();
-		mainHub.sendSse("snapshot", mainHub.snapshot());
+	if (shuttingDown || sweeping) return;
+	sweeping = true;
+	try {
+		pruneTerminalSessions();
+		if (underPressure(resources)) fileSearch.close();
+		else fileSearch.expire();
+		let removed = false;
+		for (const [id, worker] of workers) {
+			if (!worker.canRetire(Date.now())) continue;
+			workers.delete(id);
+			await worker.dispose();
+			removed = true;
+			note("reclaimed idle parallel session");
+		}
+		if (removed) {
+			await mainHub.refreshSessions();
+			mainHub.sendSse("snapshot", mainHub.snapshot());
+		}
+	} finally {
+		sweeping = false;
 	}
 }
 
@@ -1173,7 +1199,9 @@ async function manageWorkers(req: IncomingMessage, res: ServerResponse) {
 			if (!worker) throw new HttpError(404, "并行会话已关闭");
 			if (body.action === "abort") await worker.abort();
 			else if (body.action === "close") {
-				if (worker.running || worker.requests || !worker.workspaceCwd) throw new HttpError(409, "请先停止任务或等待启动完成");
+				if (!worker.canClose()) {
+					throw new HttpError(409, "请先停止任务或等待启动完成");
+				}
 				workers.delete(worker.workerId);
 				await worker.dispose();
 				await mainHub.refreshSessions();
@@ -1316,7 +1344,7 @@ function authRedirect(req: IncomingMessage, res: ServerResponse, url: URL): void
 	const secure = cookieShouldBeSecure(req) ? "; Secure" : "";
 	res.writeHead(302, {
 		...securityHeaders(),
-		location: `${url.pathname}${url.search}`,
+		location: `/${url.pathname.replace(/^\/+/, "")}${url.search}`,
 		"set-cookie": `${AUTH_COOKIE}=${encodeURIComponent(AUTH_TOKEN)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${60 * 60 * 24 * 30}${secure}`,
 		"cache-control": "no-store",
 	});
@@ -1620,10 +1648,16 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
 		res.write(`event: snapshot\ndata: ${JSON.stringify(hub.snapshot())}\n\n`);
 		hub.clients.add(res);
 		const heartbeat = setInterval(() => {
+			if (res.destroyed || res.writableEnded) {
+				clearInterval(heartbeat);
+				hub.clients.delete(res);
+				return;
+			}
 			try {
 				res.write(": ping\n\n");
 			} catch {
 				clearInterval(heartbeat);
+				hub.clients.delete(res);
 			}
 		}, SSE_HEARTBEAT_MS);
 		heartbeat.unref?.();
@@ -1890,21 +1924,33 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
 			error(res, 400, "无效的导出文件名");
 			return;
 		}
-		const target = join(sessionsRoot(), "exports", safe);
-		const info = await stat(target).catch(() => null);
+		const exportsDir = join(sessionsRoot(), "exports");
+		const target = join(exportsDir, safe);
+		if (!insideDir(exportsDir, target)) {
+			error(res, 403, "forbidden");
+			return;
+		}
+		const realExports = await realpath(exportsDir).catch(() => null);
+		const realTarget = await realpath(target).catch(() => null);
+		if (!realExports || !realTarget || !insideDir(realExports, realTarget)) {
+			error(res, 404, "导出文件不存在");
+			return;
+		}
+		const info = await stat(realTarget).catch(() => null);
 		if (!info?.isFile()) {
 			error(res, 404, "导出文件不存在");
 			return;
 		}
+		const quoted = safe.replace(/["\\\r\n]/g, "_");
 		res.writeHead(200, {
 			...securityHeaders(),
 			"content-type": "text/html; charset=utf-8",
-			"content-disposition": `attachment; filename="${safe}"`,
+			"content-disposition": `attachment; filename="${quoted}"`,
 			"content-length": info.size,
 			"cache-control": "no-store",
 			"content-security-policy": "sandbox",
 		});
-		createReadStream(target).pipe(res);
+		createReadStream(realTarget).pipe(res);
 		return;
 	}
 
@@ -2015,6 +2061,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
 	}
 
 	if (path === "/api/terminal/complete" && req.method === "GET") {
+		if (hub.policy === "readonly") throw new HttpError(403, "只读模式禁止使用终端");
 		const sessionId = url.searchParams.get("sessionId") ?? "";
 		const session = sessionId ? ownedTerminal(sessionId) : undefined;
 		const line = (url.searchParams.get("line") ?? "").slice(0, 4000);
@@ -2410,7 +2457,7 @@ function ensureShell(session: TerminalSession): ChildProcess {
 	requireHeadroom();
 	const child = spawn(session.shell, args, {
 		cwd: session.cwd,
-		env: promptToken ? { ...process.env, PROMPT: promptToken } : process.env,
+		env: sanitizedEnv(promptToken ? { PROMPT: promptToken } : undefined),
 		windowsHide: true,
 		detached: process.platform !== "win32",
 		stdio: ["pipe", "pipe", "pipe"],
@@ -2471,10 +2518,20 @@ async function streamTerminalCommand(res: ServerResponse, session: TerminalSessi
 		"cache-control": "no-store",
 		"x-accel-buffering": "no",
 	});
+	let paused = false;
 	const write = (value: Json): void => {
 		if (res.writableEnded || res.destroyed) return;
 		try {
-			res.write(`${JSON.stringify(value)}\n`);
+			if (!res.write(`${JSON.stringify(value)}\n`) && !paused) {
+				paused = true;
+				session.child?.stdout?.pause();
+				session.child?.stderr?.pause();
+				res.once("drain", () => {
+					paused = false;
+					session.child?.stdout?.resume();
+					session.child?.stderr?.resume();
+				});
+			}
 		} catch {
 			// client disconnected mid-write
 		}
@@ -2627,9 +2684,17 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL):
 	]);
 	const asset = assets.get(decoded);
 	const target = asset ? join(APP_DIR, "node_modules", asset) : join(PUBLIC_DIR, decoded);
-	if (!asset && !insideDir(PUBLIC_DIR, target)) {
-		error(res, 403, "forbidden");
-		return;
+	if (!asset) {
+		if (!insideDir(PUBLIC_DIR, target)) {
+			error(res, 403, "forbidden");
+			return;
+		}
+		const realPublic = await realpath(PUBLIC_DIR).catch(() => null);
+		const realTarget = await realpath(target).catch(() => null);
+		if (!realPublic || !realTarget || !insideDir(realPublic, realTarget)) {
+			error(res, 404, "not found");
+			return;
+		}
 	}
 	let info: Awaited<ReturnType<typeof stat>>;
 	try {
@@ -2768,6 +2833,11 @@ process.on("SIGTERM", () => void shutdown());
 process.on("uncaughtException", (error) => {
 	note(`uncaught: ${error.stack ?? error.message}`, "error");
 	// Node state is not trustworthy after an uncaught exception; exit so a supervisor can restart.
+	void shutdown(1);
+});
+process.on("unhandledRejection", (reason) => {
+	const message = reason instanceof Error ? reason.stack ?? reason.message : String(reason);
+	note(`unhandledRejection: ${message}`, "error");
 	void shutdown(1);
 });
 

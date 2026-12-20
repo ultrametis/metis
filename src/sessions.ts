@@ -113,7 +113,12 @@ async function summarize(path: string, cwdFallback: string, mtimeMs: number): Pr
 
 	if (!summary.title) summary.title = cleanTitle(firstUser) || "新会话";
 	summary.updatedAt = mtimeMs;
+	cache.delete(path);
 	cache.set(path, { mtimeMs, summary });
+	if (cache.size > 1000) {
+		const oldest = cache.keys().next().value;
+		if (oldest) cache.delete(oldest);
+	}
 	return summary;
 }
 
@@ -178,10 +183,11 @@ const trashSuffix = /\.jsonl\.pi-trash-\d+-[a-f0-9]{16}$/;
 export async function moveSessions(paths: string[], restore: boolean): Promise<string[]> {
 	const root = await realpath(sessionsRoot());
 	const moves: [string, string][] = [];
+	const samePath = (a: string, b: string) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
 	for (const source of paths) {
 		if (!(restore ? trashSuffix.test(source) : source.endsWith(".jsonl")) ||
-			dirname(dirname(resolve(source))) !== resolve(sessionsRoot()) ||
-			dirname(await realpath(dirname(source))) !== root || !(await lstat(source)).isFile()) {
+			!samePath(dirname(dirname(resolve(source))), resolve(sessionsRoot())) ||
+			!samePath(dirname(await realpath(dirname(source))), root) || !(await lstat(source)).isFile()) {
 			throw new Error("无效的会话文件");
 		}
 		const dest = restore ? source.slice(0, source.lastIndexOf(".pi-trash-")) :
@@ -206,7 +212,7 @@ export async function moveSessions(paths: string[], restore: boolean): Promise<s
 			removed.push(pair);
 		}
 	} catch (error) {
-		for (const [src, dest] of removed) await link(dest, src);
+		await Promise.allSettled(removed.map(([src, dest]) => link(dest, src)));
 		await Promise.allSettled(linked.map(path => unlink(path)));
 		throw error;
 	}

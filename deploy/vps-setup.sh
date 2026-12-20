@@ -70,6 +70,10 @@ die() { printf '错误: %s\n' "$*" >&2; exit 1; }
 [[ "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "域名只能包含字母、数字、点与连字符"
 [[ "$PORT" =~ ^[0-9]+$ ]] || die "端口必须是数字"
 [[ "$MODE" =~ ^(auto|lite|standard|performance)$ ]] || die "无效运行模式: $MODE"
+[[ "$SERVICE_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || die "无效系统用户名: $SERVICE_USER"
+for _v in "$INSTALL_DIR" "$WORKSPACE" "$TOKEN_FILE" "$PI_BIN"; do
+	[[ "$_v" != *$'\n'* && "$_v" != *$'\r'* && "$_v" != *'"'* ]] || die "路径中不能包含换行或双引号: $_v"
+done
 
 run() {
 	if (( DRY_RUN )); then
@@ -159,13 +163,14 @@ if ! id -u "$SERVICE_USER" >/dev/null 2>&1; then
 fi
 run install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 "$WORKSPACE"
 run install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 750 /var/lib/pi-web
-run install -d -m 700 "$(dirname "$TOKEN_FILE")"
+run install -d -o root -g "$SERVICE_USER" -m 750 "$(dirname "$TOKEN_FILE")"
 
 if (( DRY_RUN )) || [[ ! -s "$TOKEN_FILE" ]]; then
 	TOKEN="$("$NODE_BIN" -e 'process.stdout.write(require("node:crypto").randomBytes(24).toString("base64url"))')"
 	write_file "$TOKEN_FILE" <<<"$TOKEN"
-	run chmod 600 "$TOKEN_FILE"
 fi
+run chown "root:$SERVICE_USER" "$TOKEN_FILE"
+run chmod 640 "$TOKEN_FILE"
 if (( DRY_RUN )); then
 	TOKEN='<运行时生成>'
 else
@@ -197,15 +202,21 @@ Environment="PI_WEB_ALLOWED_HOSTS=$DOMAIN"
 Environment="PI_WEB_TOKEN_FILE=$TOKEN_FILE"
 Environment="PI_WEB_WORKSPACES_FILE=/var/lib/pi-web/workspaces.json"
 $PI_ENV
-ExecStart=$NODE_BIN $INSTALL_DIR/src/server.ts
+ExecStart="$NODE_BIN" "$INSTALL_DIR/src/server.ts"
 $LIMITS
 Restart=always
 RestartSec=8
+UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
+LockPersonality=true
+RestrictSUIDSGID=true
 ProtectSystem=full
 ProtectHome=true
-ReadWritePaths=$WORKSPACE /var/lib/pi-web
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+ReadWritePaths="$WORKSPACE" /var/lib/pi-web
 
 [Install]
 WantedBy=multi-user.target
@@ -220,6 +231,7 @@ if (( WITH_NGINX )); then
 server {
     listen 80;
     server_name $DOMAIN;
+    server_tokens off;
     client_max_body_size 40m;
 
     location / {
@@ -259,7 +271,6 @@ if (( ! DRY_RUN )); then
 fi
 
 printf '\n完成。\n'
-printf '登录地址: http://%s/?token=%s\n' "$DOMAIN" "$TOKEN"
-printf '令牌文件: %s\n' "$TOKEN_FILE"
+printf '令牌文件: %s（请勿通过明文 HTTP 发送令牌）\n' "$TOKEN_FILE"
 printf '服务日志: journalctl -u pi-web -f\n'
-printf '\nNginx 配置当前只监听 80。请用 certbot 配置 TLS 后改用 https://%s/?token=<令牌> 。\n' "$DOMAIN"
+printf '\nNginx 配置当前只监听 80。请先用 certbot 配置 TLS，然后读取 %s 中的令牌访问 https://%s/?token=<令牌> 。\n' "$TOKEN_FILE" "$DOMAIN"

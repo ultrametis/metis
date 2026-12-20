@@ -281,6 +281,8 @@ export function renderRail() {
 	const tabs = store.ui.railTabs ?? [];
 	const active = tabs.length ? store.ui.railActive : null;
 	if (!active) {
+		railScrollObserver?.disconnect();
+		railScrollObserver = null;
 		root.replaceChildren(
 			el("div", { class: "rail-head rail-head-start" }, [
 				el("div", { class: "rail-title" }, [el("span", { class: "rail-title-icon", html: icon("grid", 16) }), el("span", { text: "工作区工具" })]),
@@ -293,7 +295,7 @@ export function renderRail() {
 
 	const tabBar = el(
 		"div",
-		{ class: "rail-tabs", role: "tablist" },
+		{ class: "rail-tabs", role: "tablist", "aria-label": "右侧工具栏" },
 		tabs.map((id) => {
 			const meta = tabMeta(id);
 			const label = meta.label;
