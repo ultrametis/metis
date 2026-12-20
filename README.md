@@ -67,8 +67,8 @@ After a refresh or network interruption, the browser restores streaming text, th
 
 - **Files (文件浏览)** combines a folder tree and workspace search. Click to expand a folder or double-click to enter it. In search, use the arrow keys to select a result, Enter to insert `@path` and Esc to return to the tree. Switching workspaces resets the tree, search and preview tabs.
 - **File previews** open text files up to 600 KiB in separate tabs. Toggle source (源码) and preview (预览) for Markdown, JSON/JSONC, CSV/TSV, HTML and SVG. Tables show up to 300 rows and 40 columns. 复制路径 copies the absolute path. 插入引用 adds a workspace-relative `@path` to the composer.
-- **Built-in terminal (终端)** uses a persistent shell. Use the arrow keys for history, Tab for completion and `Ctrl+L` to clear. Interrupting a running command with `Ctrl+C` ends the shell process tree. The next command starts a new shell.
-- **Interactive terminal (交互终端)** requires `npm ci` in the repository root. Open it from the terminal toolbar, verify the path and click 启动终端. It uses `node-pty` and xterm.js for interactive prompts and full-screen applications. Closing the page, changing workspaces or reaching the idle timeout ends the session. The built-in terminal remains available if the native module is unavailable.
+- **Interactive terminal (交互终端, default)** opens directly in the right panel and uses xterm.js with `node-pty` (or a stdlib `python3` PTY bridge on Linux/POSIX when `node-pty` is unavailable). Run `npm ci` in the repository root for `@xterm/*` and `node-pty`. It supports interactive prompts, colors, resizing and full-screen programs. You can also open it in a separate window from the toolbar (`新窗口`). Closing the tab, switching workspaces or reaching the idle timeout ends the session.
+- **Command mode (命令模式)** is available from the terminal toolbar (and as a fallback if the interactive terminal fails to start). It uses a persistent piped shell with arrow-key history, Tab completion, `Ctrl+L` to clear and `Ctrl+C` to interrupt (ending the shell process tree; the next command starts a new shell).
 - **会话信息** — token/cost/context tiles, message & tool counters, cache reads/writes, environment info, and quick actions (export HTML, compact context, rename, settings).
 
 ### Appearance and shortcuts
@@ -254,7 +254,8 @@ pi resolution order: `PI_WEB_PI` → `~/.pi/agent/bin/pi-launcher.js` → `pi` o
 │   ├── resources.ts
 │   ├── run-state.ts
 │   ├── file-search.ts
-│   ├── pty.ts
+│   ├── pty.ts         PTY session streaming (node-pty with Python fallback on POSIX)
+│   ├── pty-helper.py  stdlib Python PTY bridge used when node-pty is unavailable
 │   └── demo-agent.ts  scripted stand-in with the same record shapes
 ├── public/
 │   ├── index.html
@@ -277,12 +278,12 @@ npm run check
 node --test test/*.test.js
 ```
 
-`npm run dev` restarts the server on source changes. Tests use a fixture RPC process to verify reconnects, parallel sessions and live state. The interactive terminal test skips if `node-pty` is unavailable.
+`npm run dev` restarts the server on source changes. Tests use a fixture RPC process to verify reconnects, parallel sessions and live state. The interactive terminal test skips if no PTY backend (`node-pty`, or `python3` on POSIX) is available.
 
 ## Limitations
 
 - Live startup still requires pi RPC. In-memory runs, workers and demo sessions do not survive a server restart. Live snapshots retain the last 20,000, 50,000 or 100,000 characters per tool in lite, standard or performance mode.
 - The transcript window holds up to 100 message groups. The trace starts with 200 matches and loads earlier rows on demand. Full snapshots still transfer the history, so very long sessions cost more to transfer and parse.
 - Directory caching watches up to 512 directories and uses expiry elsewhere. Uncached directories are scanned again. Ignore rules still exclude most hidden paths and build outputs.
-- Extensions remain limited to the pi RPC protocol. Arbitrary custom terminal interfaces are unsupported. Use the interactive terminal for full-screen programs.
+- Extensions remain limited to the pi RPC protocol. Arbitrary custom terminal interfaces are unsupported. Full-screen programs work in the default interactive terminal; switch to command mode only if you prefer line-based input or have no PTY backend.
 - This is a single-user service. Processes share OS permissions. Access tokens and run policies do not provide system isolation. Run commands only in trusted projects.
