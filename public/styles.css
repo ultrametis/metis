@@ -3519,6 +3519,78 @@ body.sidebar-resizing {
 	border-color: var(--border-strong);
 }
 
+/* interactive PTY terminal (xterm.js) */
+
+.rail-body-pty {
+	overflow: hidden;
+}
+
+.pty-frame {
+	position: relative;
+	flex: 1;
+	min-height: 0;
+	display: flex;
+	border: 1px solid var(--border);
+	border-radius: 6px;
+	background: var(--bg-code);
+	overflow: hidden;
+}
+
+.pty-frame:focus-within {
+	border-color: var(--border-strong);
+}
+
+.pty-host {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	margin: 8px 4px 6px 10px;
+	font-family: var(--mono);
+	font-size: calc(13px * var(--font-scale));
+	font-variant-ligatures: none;
+}
+
+.pty-host .xterm {
+	height: 100%;
+}
+
+.pty-host .xterm-viewport {
+	background: transparent !important;
+}
+
+.pty-overlay {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	padding: 20px;
+	background: color-mix(in srgb, var(--bg-code) 88%, transparent);
+	text-align: center;
+}
+
+.pty-overlay-text {
+	max-width: 46ch;
+	color: var(--text-2);
+	font-size: calc(13px * var(--font-scale));
+	line-height: 1.6;
+	overflow-wrap: anywhere;
+}
+
+.pty-overlay-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: center;
+	gap: 8px;
+}
+
+.pty-overlay-actions .preview-btn {
+	border-color: var(--border);
+	background: var(--bg);
+}
+
 .term-entry {
 	margin-bottom: 2px;
 }

@@ -6,7 +6,7 @@ import { icon } from "./icons.js";
 import { closeFloatingSidebar, floatingRail, syncFloatingPanels } from "./panels.js";
 import { copyWithToast, openMenu, toast } from "./overlays.js";
 import { store } from "./store.js";
-import { disposeTerminal, isTerminalBusy, mountTerminal, terminalHasHistory, terminalLabel } from "./terminal.js";
+import { disposeTerminal, focusTerminal, isTerminalBusy, mountTerminal, terminalHasHistory, terminalLabel } from "./rail-terminal.js";
 import { $, bytes, el, extension, formatPercent, formatTokens, pathKey } from "./util.js";
 
 const TOOLS = {
@@ -193,7 +193,7 @@ export function openRailTab(id) {
 	persistRailState();
 	renderRail();
 	if (id === "files" && !dirData && !dirLoading) void loadDir(dirPath);
-	if (id === "terminal") setTimeout(() => $("#termInput")?.focus(), 30);
+	if (id === "terminal") setTimeout(focusTerminal, 30);
 }
 
 /** Open a file preview in its own rail tab (reuses the tab if already open). */
@@ -203,7 +203,7 @@ export function openPreviewTab(path) {
 
 function afterActivate(id) {
 	if (id === "files" && !dirData && !dirLoading) void loadDir(dirPath);
-	if (id === "terminal") setTimeout(() => $("#termInput")?.focus(), 30);
+	if (id === "terminal") setTimeout(focusTerminal, 30);
 }
 
 export function closeRailTab(id) {
@@ -390,7 +390,9 @@ export function renderRail() {
 	const termFocus = active === "terminal" && activeNode?.id === "termInput" ? { start: activeNode.selectionStart, end: activeNode.selectionEnd } : null;
 	const termScroll = active === "terminal" ? body?.querySelector?.(".term")?.scrollTop ?? null : null;
 	const previousScrollLeft = root.querySelector(".rail-tabs")?.scrollLeft ?? lastRailScrollLeft;
-	root.replaceChildren(header, body);
+	// A persistent body (the interactive terminal) stays attached so xterm keeps focus, selection and scroll.
+	if (root.children.length === 2 && root.children[1] === body) root.firstElementChild.replaceWith(header);
+	else root.replaceChildren(header, body);
 	tabBar.addEventListener("scroll", updateScrollButtons, { passive: true });
 	railScrollObserver?.disconnect();
 	railScrollObserver = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(updateScrollButtons);

@@ -1064,6 +1064,12 @@ async function handleTabCompletion() {
 
 // ---------------------------------------------------------------- mount
 
+let interactiveSwitch = null;
+/** Lets the rail offer a way back to the interactive PTY from this line-based terminal. */
+export function setInteractiveSwitch(fn) {
+	interactiveSwitch = fn;
+}
+
 function buildRoot() {
 	const statusEl = el("span", { class: "term-status", id: "termStatus" });
 	const shellEl = el("span", { class: "term-shell-name", text: shellLabel() });
@@ -1071,7 +1077,9 @@ function buildRoot() {
 		el("span", { class: "tab-toolbar-title" }, [el("span", { class: "tab-toolbar-icon", html: icon("terminal", 13) }), shellEl]),
 		statusEl,
 		el("span", { class: "spacer" }),
-		el("a", { class: "preview-btn", text: "交互终端", target: "_blank", rel: "noopener", href: scoped("/pty.html"), title: "新窗口打开 PTY 终端" }),
+		interactiveSwitch
+			? el("button", { class: "preview-btn", type: "button", text: "交互终端", title: "切换回交互式终端 (PTY)", onclick: () => interactiveSwitch() })
+			: el("a", { class: "preview-btn", text: "交互终端", target: "_blank", rel: "noopener", href: scoped("/pty.html"), title: "新窗口打开 PTY 终端" }),
 		el("button", {
 			class: "copy-mini",
 			type: "button",

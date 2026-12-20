@@ -162,11 +162,11 @@ test("parallel streams, widgets, worker limit and RPC recovery", { timeout: 2000
 });
 
 test("interactive shell accepts I/O and enforces readonly mode", { timeout: 15000 }, async t => {
-	try { await import("node-pty"); } catch { return t.skip("optional node-pty unavailable"); }
 	const { dir, raw, api } = await start(t);
 	const controller = new AbortController();
 	t.after(() => controller.abort());
 	const response = await raw("terminal/pty", { cwd: dir }, controller.signal);
+	if (response.status === 503) return t.skip("no PTY backend: " + (await response.json()).error);
 	assert.equal(response.status, 200);
 	let buffer = "", output = "";
 	for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {

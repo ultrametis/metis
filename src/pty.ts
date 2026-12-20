@@ -1,6 +1,10 @@
 import { createRequire } from "node:module";
 import { randomUUID } from "node:crypto";
+import { spawn, spawnSync } from "node:child_process";
 import type { ServerResponse } from "node:http";
+import type { Writable } from "node:stream";
+import { StringDecoder } from "node:string_decoder";
+import { fileURLToPath } from "node:url";
 
 type Owner = { policy: string; workspaceCwd: string };
 type Size = { cols: number; rows: number };
@@ -15,6 +19,50 @@ type Pty = {
 };
 
 const require = createRequire(import.meta.url);
+const HELPER = fileURLToPath(new URL("./pty-helper.py", import.meta.url));
+
+type Spawner = (shell: string, size: Size, cwd: string, env: NodeJS.ProcessEnv) => Pty;
+type Backend = { name: string; spawn: Spawner; error?: undefined } | { name: null; spawn?: undefined; error: string };
+let backend: Backend | undefined;
+
+/** node-pty when it loads, otherwise a stdlib Python bridge on POSIX (node-pty ships no Linux prebuilds). */
+function pickBackend(): Backend {
+	if (backend) return backend;
+	let reason: string;
+	try {
+		if (process.env.PI_WEB_PTY === "python") throw new Error("PI_WEB_PTY=python");
+		const nodePty = require("node-pty");
+		return backend = { name: "node-pty", spawn: (shell, size, cwd, env) => nodePty.spawn(shell, [], { ...size, name: "xterm-256color", cwd, env }) };
+	} catch (error) {
+		reason = "node-pty 不可用：" + ((error as Error).message.split("\n")[0] || String(error));
+	}
+	if (process.platform !== "win32") {
+		for (const python of [process.env.PI_WEB_PYTHON, "python3", "python"].filter(Boolean) as string[]) {
+			const probe = spawnSync(python, ["-c", "import pty, termios, fcntl"], { stdio: "ignore", timeout: 5000 });
+			if (probe.status === 0) return backend = { name: "python", spawn: (shell, size, cwd, env) => pythonPty(python, shell, size, cwd, env) };
+		}
+		reason += "；也未找到可用的 python3";
+	}
+	return backend = { name: null, error: reason };
+}
+
+export const ptyBackend = () => pickBackend().name;
+
+function pythonPty(python: string, shell: string, size: Size, cwd: string, env: NodeJS.ProcessEnv): Pty {
+	const child = spawn(python, [HELPER, shell, String(size.cols), String(size.rows)], { cwd, env, stdio: ["pipe", "pipe", "inherit", "pipe"] });
+	const decoder = new StringDecoder("utf8");
+	const control = child.stdio[3] as Writable;
+	for (const stream of [child.stdin, control]) stream?.on("error", () => { /* helper exited */ });
+	return {
+		onData: fn => child.stdout!.on("data", chunk => { const text = decoder.write(chunk); if (text) fn(text); }),
+		onExit: fn => { child.once("close", fn); child.once("error", fn); },
+		write: data => { child.stdin!.write(data); },
+		resize: (cols, rows) => { control.write(`${cols} ${rows}\n`); },
+		kill: () => { child.kill("SIGTERM"); },
+		pause: () => { child.stdout!.pause(); },
+		resume: () => { child.stdout!.resume(); },
+	};
+}
 const sessions = new Map<string, { owner: Owner; close: () => void; send: (data: unknown, size: Size) => void }>();
 export const countPtys = (owner?: Owner) => owner ? [...sessions.values()].filter(s => s.owner === owner).length : sessions.size;
 
@@ -35,11 +83,11 @@ export function writePty(owner: Owner, body: Record<string, unknown>) {
 }
 
 export function streamPty(owner: Owner, res: ServerResponse, shell: string, size: Size, idle: number) {
+	const picked = pickBackend();
+	if (!picked.spawn) throw new Error(picked.error);
 	const id = randomUUID();
-	const child: Pty = require("node-pty").spawn(shell, [], {
-		...size, name: "xterm-256color", cwd: owner.workspaceCwd,
-		env: { ...process.env, TERM: "xterm-256color", PI_WEB_TOKEN: "", PI_WEB_TOKEN_FILE: "" },
-	});
+	const child = picked.spawn(shell, size, owner.workspaceCwd,
+		{ ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor", PI_WEB_TOKEN: "", PI_WEB_TOKEN_FILE: "" });
 	let last = Date.now();
 	const timer = setInterval(() => {
 		if (Date.now() - last >= idle || owner.policy === "readonly") close();

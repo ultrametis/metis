@@ -119,6 +119,30 @@ else
 	run git clone "$REPO_URL" "$INSTALL_DIR"
 fi
 
+# Optional dependencies power the interactive terminal: @xterm/* in the browser and
+# node-pty on the server. node-pty has no Linux prebuilds; without a toolchain the
+# server falls back to a stdlib python3 PTY bridge.
+NPM_BIN="$(dirname "$NODE_BIN")/npm"
+[[ -x "$NPM_BIN" ]] || NPM_BIN="$(command -v npm || true)"
+if [[ -n "$NPM_BIN" ]]; then
+	printf '安装依赖（含交互终端可选依赖）…\n'
+	run env PATH="$(dirname "$NODE_BIN"):$PATH" "$NPM_BIN" --prefix "$INSTALL_DIR" ci --omit=dev --no-audit --no-fund \
+		|| printf '警告: npm ci 失败，交互终端可能不可用。\n' >&2
+else
+	printf '警告: 未找到 npm，跳过依赖安装；交互终端将不可用。\n' >&2
+fi
+if (( ! DRY_RUN )); then
+	[[ -f "$INSTALL_DIR/node_modules/@xterm/xterm/lib/xterm.mjs" ]] \
+		|| printf '警告: 缺少 @xterm/xterm，右侧交互终端无法加载。\n' >&2
+	if ! (cd "$INSTALL_DIR" && "$NODE_BIN" -e 'require("node-pty")' >/dev/null 2>&1); then
+		if command -v python3 >/dev/null 2>&1; then
+			printf 'node-pty 不可用，交互终端将使用 python3 备用实现。\n'
+		else
+			printf '警告: node-pty 与 python3 都不可用，交互终端无法启动。请安装 python3，或安装 build-essential 后重新运行本脚本。\n' >&2
+		fi
+	fi
+fi
+
 RESOURCE_MODULE="$INSTALL_DIR/src/resources.ts"
 if (( DRY_RUN )); then
 	RESOURCE_MODULE="$(dirname "$0")/../src/resources.ts"

@@ -1982,7 +1982,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL): P
 		try { streamPty(hub, res, defaultTerminalShell(), sizeOf(body), TERMINAL_IDLE_MS); }
 		catch (error) {
 			note(String(error), "warn");
-			throw new HttpError(503, "交互终端无法启动，请检查 shell 和 node-pty 安装");
+			throw new HttpError(503, `交互终端无法启动（${(error as Error).message || error}）。请在项目目录运行 npm install 安装 node-pty，Linux 也可安装 python3 作为备用。`);
 		}
 		return;
 	}
