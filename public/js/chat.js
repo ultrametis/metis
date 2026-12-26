@@ -692,7 +692,7 @@ function setupTranscriptDelegation() {
 			node.querySelector(".assistant-body")?.before(details);
 		}
 	});
-	stream.addEventListener("keydown", (event) => {
+	root.addEventListener("keydown", (event) => {
 		if (event.key !== "Enter" && event.key !== " ") return;
 		const head = event.target.closest?.(".tool-head[data-act='toggle-tool']");
 		if (!head) return;
