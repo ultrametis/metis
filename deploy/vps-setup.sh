@@ -5,7 +5,7 @@
 set -euo pipefail
 ORIGINAL_ARGS=("$@")
 
-REPO_URL="${PI_WEB_REPO:-https://github.com/UltraAIBrain/metis.git}"
+REPO_URL="${PI_WEB_REPO:-https://github.com/ultrametis/metis.git}"
 INSTALL_DIR="${PI_WEB_DIR:-/opt/pi-web}"
 SERVICE_USER="${PI_WEB_USER:-piweb}"
 PORT="${PI_WEB_PORT:-4321}"

@@ -19,10 +19,10 @@ pi-agent-web --demo
 
 ### 从源码运行
 
-基础工作台可直接运行，无需构建或安装依赖。可选的交互终端需要先运行 `npm ci`。
+仓库目前未公开，克隆需要访问权限；对外分发以 npm 包为准。基础工作台可直接运行，无需构建或安装依赖。可选的交互终端需要先运行 `npm ci`。
 
 ```bash
-git clone https://github.com/UltraAIBrain/metis.git
+git clone https://github.com/ultrametis/metis.git
 cd metis
 npm run demo
 ```
@@ -188,7 +188,7 @@ SSE 事件：`snapshot`（完整状态）、`agent`（pi 会话原始事件）�
 在 Debian 或 Ubuntu 上准备 Git、curl、systemd、Node.js 22.19 以上版本及可用的 pi。确保服务账户能运行 pi 并读取自己的模型配置。默认服务启用 `ProtectHome=true`，请将依赖放在服务可访问的位置。
 
 ```bash
-git clone https://github.com/UltraAIBrain/metis.git
+git clone https://github.com/ultrametis/metis.git
 cd metis
 sudo bash deploy/vps-setup.sh --domain pi.example.com --dry-run
 sudo bash deploy/vps-setup.sh --domain pi.example.com

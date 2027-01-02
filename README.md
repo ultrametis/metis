@@ -19,10 +19,10 @@ pi-agent-web --demo
 
 ### From source
 
-The base workspace runs without a build or npm install. Run `npm ci` for the optional interactive terminal.
+The repository is private for now, so cloning needs access; the npm package is the public distribution. The base workspace runs without a build or npm install. Run `npm ci` for the optional interactive terminal.
 
 ```bash
-git clone https://github.com/UltraAIBrain/metis.git
+git clone https://github.com/ultrametis/metis.git
 cd metis
 npm run demo
 ```
@@ -188,7 +188,7 @@ The server is single-user. Token authentication plus the following checks stop a
 On Debian or Ubuntu, prepare Git, curl, systemd, Node.js 22.19 or later and pi. The service account needs access to pi and its own model configuration. The default unit uses `ProtectHome=true`, so keep dependencies accessible to the service.
 
 ```bash
-git clone https://github.com/UltraAIBrain/metis.git
+git clone https://github.com/ultrametis/metis.git
 cd metis
 sudo bash deploy/vps-setup.sh --domain pi.example.com --dry-run
 sudo bash deploy/vps-setup.sh --domain pi.example.com
