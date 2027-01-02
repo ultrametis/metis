@@ -1,5 +1,5 @@
 {
-	"name": "metis-desk",
+	"name": "pi-agent-web",
 	"version": "0.1.0",
 	"description": "Standalone local web workspace for the pi coding agent: sessions, live transcript, run trajectory, tools",
 	"license": "MIT",
@@ -14,7 +14,7 @@
 		"xterm"
 	],
 	"bin": {
-		"metis-desk": "bin/metis-desk.js"
+		"pi-agent-web": "bin/pi-agent-web.js"
 	},
 	"files": [
 		"bin",

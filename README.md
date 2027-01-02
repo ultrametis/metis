@@ -11,11 +11,11 @@ Use Node.js 22.19 or later.
 ### From npm
 
 ```bash
-npm install -g metis-desk
-metis-desk --demo
+npm install -g pi-agent-web
+pi-agent-web --demo
 ```
 
-`npx metis-desk` works without a global install. `npm install` also tries to install the optional dependencies for the interactive terminal. Run the command from the folder you want as the workspace.
+`npx pi-agent-web` works without a global install. `npm install` also tries to install the optional dependencies for the interactive terminal. Run the command from the folder you want as the workspace.
 
 ### From source
 
@@ -33,9 +33,9 @@ Open the full URL on the terminal’s `open` line. The default address is `http:
 
 ### Connect to a local pi installation
 
-Run `pi` in a terminal, use `/login` if needed, and verify that your model works. Exit pi, stop the demo server and run `npm start` from the repository root (`metis-desk` when installed from npm). Metis starts `pi --mode rpc` with your existing models, skills and credentials.
+Run `pi` in a terminal, use `/login` if needed, and verify that your model works. Exit pi, stop the demo server and run `npm start` from the repository root (`pi-agent-web` when installed from npm). Metis starts `pi --mode rpc` with your existing models, skills and credentials.
 
-On first launch the workspace defaults to the launch directory. Set `PI_WEB_CWD` to choose a different folder or start the server from your project (`metis-desk`, or `node /path/to/metis/src/server.ts` from a source checkout). Later launches use saved workspaces and startup preferences. If discovery fails, set `PI_WEB_PI` to the full path of the executable or CLI script.
+On first launch the workspace defaults to the launch directory. Set `PI_WEB_CWD` to choose a different folder or start the server from your project (`pi-agent-web`, or `node /path/to/metis/src/server.ts` from a source checkout). Later launches use saved workspaces and startup preferences. If discovery fails, set `PI_WEB_PI` to the full path of the executable or CLI script.
 
 ## Using the workspace
 
