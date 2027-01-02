@@ -1,15 +1,41 @@
 {
-	"name": "pi-web",
+	"name": "metis-desk",
 	"version": "0.1.0",
-	"private": true,
-	"type": "module",
 	"description": "Standalone local web workspace for the pi coding agent: sessions, live transcript, run trajectory, tools",
+	"license": "MIT",
+	"type": "module",
+	"keywords": [
+		"pi",
+		"pi-coding-agent",
+		"coding-agent",
+		"web-ui",
+		"chat",
+		"terminal",
+		"xterm"
+	],
+	"bin": {
+		"metis-desk": "bin/metis-desk.js"
+	},
+	"files": [
+		"bin",
+		"dist"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/ultrametis/metis.git"
+	},
+	"bugs": {
+		"url": "https://github.com/ultrametis/metis/issues"
+	},
 	"scripts": {
 		"start": "node src/server.ts",
 		"dev": "node --watch src/server.ts",
 		"demo": "node src/server.ts --demo",
-		"deploy:vps": "bash deploy/vps-setup.sh",
-		"check": "tsc --noEmit -p tsconfig.json"
+		"build": "node scripts/prepare-dist.mjs && tsc -p tsconfig.build.json",
+		"check": "tsc --noEmit -p tsconfig.json",
+		"prepack": "npm run build",
+		"prepublishOnly": "npm run check",
+		"deploy:vps": "bash deploy/vps-setup.sh"
 	},
 	"engines": {
 		"node": ">=22.19.0"

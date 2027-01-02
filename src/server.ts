@@ -5,6 +5,7 @@ import type { Dirent } from "node:fs";
 import { mkdir, readdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { StringDecoder } from "node:string_decoder";
@@ -2668,6 +2669,15 @@ async function completeTerminalLine(session: TerminalSession | undefined, line: 
 	return { start, end: cursor, items: [...items].slice(0, 500) };
 }
 
+/** Resolves an optional @xterm asset through module resolution, so hoisted installs work too. */
+function vendorFile(specifier: string): string | null {
+	try {
+		return createRequire(import.meta.url).resolve(specifier);
+	} catch {
+		return null;
+	}
+}
+
 async function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
 	const requested = url.pathname === "/" ? "/index.html" : url.pathname;
 	let decoded: string;
@@ -2683,7 +2693,11 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, url: URL):
 		["/vendor/fit.mjs", "@xterm/addon-fit/lib/addon-fit.mjs"],
 	]);
 	const asset = assets.get(decoded);
-	const target = asset ? join(APP_DIR, "node_modules", asset) : join(PUBLIC_DIR, decoded);
+	const target = asset ? vendorFile(asset) : join(PUBLIC_DIR, decoded);
+	if (!target) {
+		error(res, 404, "not found");
+		return;
+	}
 	if (!asset) {
 		if (!insideDir(PUBLIC_DIR, target)) {
 			error(res, 403, "forbidden");

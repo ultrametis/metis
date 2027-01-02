@@ -6,7 +6,20 @@ Metis 在浏览器里运行 pi 编程工作台。左侧管理工作区和会话�
 
 ## 快速开始
 
-使用 Node.js 22.19 或更高版本。基础工作台可直接运行，无需构建或安装依赖。可选的交互终端需要先运行 `npm ci`。
+使用 Node.js 22.19 或更高版本。
+
+### 通过 npm 安装
+
+```bash
+npm install -g metis-desk
+metis-desk --demo
+```
+
+不想全局安装也可以直接 `npx metis-desk`。`npm install` 会同时尝试安装交互终端所需的可选依赖。请在要作为工作区的目录下运行命令。
+
+### 从源码运行
+
+基础工作台可直接运行，无需构建或安装依赖。可选的交互终端需要先运行 `npm ci`。
 
 ```bash
 git clone https://github.com/UltraAIBrain/metis.git
@@ -20,9 +33,9 @@ npm run demo
 
 ### 连接本机 pi
 
-先在终端运行 `pi`，按需用 `/login` 登录，确认模型可用后退出。停止演示服务，在仓库根目录运行 `npm start`。工作台会启动 `pi --mode rpc`，使用已有的模型、技能和凭据。
+先在终端运行 `pi`，按需用 `/login` 登录，确认模型可用后退出。停止演示服务，在仓库根目录运行 `npm start`（通过 npm 安装则直接运行 `metis-desk`）。工作台会启动 `pi --mode rpc`，使用已有的模型、技能和凭据。
 
-首次启动默认使用启动目录，也可通过 `PI_WEB_CWD` 指定目录，或在目标项目中运行 `node /path/to/metis/src/server.ts`。之后按保存的工作区和启动设置打开。找不到 pi 时，可将 `PI_WEB_PI` 设为可执行文件或 CLI 脚本的完整路径。
+首次启动默认使用启动目录，也可通过 `PI_WEB_CWD` 指定目录，或直接在目标项目中运行 `metis-desk`（源码运行时为 `node /path/to/metis/src/server.ts`）。之后按保存的工作区和启动设置打开。找不到 pi 时，可将 `PI_WEB_PI` 设为可执行文件或 CLI 脚本的完整路径。
 
 ## 使用工作台
 
